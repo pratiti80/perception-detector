@@ -4,4 +4,7 @@ data/
 __pycache__/
 *.pyc
 .env
+testing/
+training/
+data_tracking*/
 venv/
