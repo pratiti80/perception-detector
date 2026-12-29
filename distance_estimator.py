@@ -2,6 +2,10 @@ import cv2
 from ultralytics import YOLO
 import time
 from config import REAL_CAR_WIDTH, FOCAL_LENGTH, DATA_PATH, TTC_MID, TTC_UPPER
+import time
+from ttc import update
+
+prev_time = time.time()
 
 # Load a lightweight, fast model
 model = YOLO("yolov8n.pt") 
@@ -13,13 +17,21 @@ past_distances = {}
 smooth_distances = {}
 prev_time = time.time()
 
+frame_idx = 0
+video_fps = 10
+
 while cap.isOpened():
     current_time = time.time()
+
     delta_t = current_time - prev_time
+    
     prev_time = current_time
     ret, frame = cap.read()
     if not ret:
         break
+    
+    t = current_time
+    frame_idx += 1
 
     # Run inference (classes=[2, 7] targets cars and trucks in COCO)
     results = model.track(frame, classes=[2, 7], persist=True, verbose=False, tracker='botsort.yaml')
@@ -41,13 +53,12 @@ while cap.isOpened():
                 smooth_distances[track_id] = raw_dist
                 
             distance = smooth_distances[track_id]
-
-            ttc = float('inf')
-            if track_id in past_distances:
-                rel_speed = (past_distances[track_id] - distance) / delta_t
-                if rel_speed > 0:
-                    ttc = distance / rel_speed
-            past_distances[track_id] = distance
+            
+            if track_id == -1:
+                ttc = float('inf')
+            else:
+                t = frame_idx/video_fps
+                ttc = update(track_id=track_id, t=t, width=bbox_width)
                         
 
             # Calculate perspective shift for the 3D footprint
@@ -101,6 +112,10 @@ while cap.isOpened():
             if ttc != float('inf') and ttc <= 5:
                 ttc_text = f"TTC: {ttc:.1f}s"
                 cv2.putText(frame, ttc_text, (x1, y1 - 40), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
+    curr_time = time.time()
+    fps = 1 / (curr_time - prev_time)
+    prev_time = curr_time
+    print(f"FPS: {fps:.1f}")
 
     cv2.imshow("Perception MVP", frame)
     if cv2.waitKey(1) & 0xFF == ord('q'):
